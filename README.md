@@ -47,4 +47,6 @@ Producto en producción ([wanderplanner.ai](https://wanderplanner.ai)) y servido
 
 ## License
 
-[MIT](LICENSE)
+[FSL-1.1-MIT](LICENSE) (Functional Source License). Puedes leer, clonar, modificar y usar el código para cualquier fin salvo ofrecer un producto o servicio comercial que compita con WanderPlanner. Cada versión pasa a licencia MIT al cumplir dos años desde su publicación.
+
+Las versiones publicadas antes del 2 de noviembre de 2026 se distribuyeron bajo MIT y siguen bajo esa licencia.
