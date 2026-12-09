@@ -17,11 +17,18 @@ import {
   sourceRowsOrEmpty,
   tripLoadFailure,
 } from "./trip-access"
-import { listTripsOutput, listTripsResult, MCP_TRIP_COLUMNS, type McpTripRow } from "./list-trips"
+import {
+  listTripsContent,
+  listTripsOutput,
+  listTripsResult,
+  MCP_TRIP_COLUMNS,
+  type McpTripRow,
+} from "./list-trips"
 import {
   attachGetTripQuotes,
   getTripInput,
   getTripOutput,
+  getTripText,
   mapGetTrip,
   MCP_GET_TRIP_COLUMNS,
   type McpGetTripRow,
@@ -130,7 +137,7 @@ export function registerWanderplannerTools(server: McpServer): void {
     {
       title: "Listar viajes",
       description:
-        "Lista los viajes del usuario en WanderPlanner (activos y archivados): nombre, fechas y número de días.",
+        "Lista los viajes del usuario en WanderPlanner (activos y archivados): nombre, fechas y número de días. trips[].id es el tripId que piden las demás tools.",
       inputSchema: z.object({}),
       outputSchema: listTripsOutput,
       annotations: READ_ONLY,
@@ -145,7 +152,8 @@ export function registerWanderplannerTools(server: McpServer): void {
         .order("archived", { ascending: true })
       if (error) return listTripsLoadFailure(status)
       const result = listTripsResult((data ?? []) as McpTripRow[])
-      return mcpOk(result.text, { trips: result.trips })
+      const payload = { trips: result.trips }
+      return mcpOk(listTripsContent(result), payload)
     },
   )
 
@@ -192,7 +200,8 @@ export function registerWanderplannerTools(server: McpServer): void {
           fetchArticleHtml(supabase, sourceId, signal),
         )
       }
-      return mcpOk(mapped.text, applyMcpAffiliateGate(result), widgetToolMeta())
+      const gated = applyMcpAffiliateGate(result)
+      return mcpOk(getTripText(gated), gated, widgetToolMeta())
     },
   )
 
@@ -259,13 +268,16 @@ export function registerWanderplannerTools(server: McpServer): void {
       )
       if (!sources.ok) return readLoadFailure(sources)
       const mapped = mapReviewTrip(loaded.row, sources.rows)
-      const evidence = await attachSearchQuotes(mapped.result.evidence, (sourceId, signal) =>
+      const evidence = await attachSearchQuotes(mapped.evidence, (sourceId, signal) =>
         fetchArticleHtml(supabase, sourceId, signal),
       )
-      const result = { ...mapped.result, evidence }
+      const gated = applyMcpAffiliateGate({ ...mapped, evidence })
       return mcpOk(
-        reviewTripText(loaded.row, result.checks, evidence, sources.rows.length),
-        applyMcpAffiliateGate(result),
+        reviewTripText(gated, {
+          expectations: loaded.row.expectations,
+          sourceCount: sources.rows.length,
+        }),
+        gated,
         widgetToolMeta(),
       )
     },
@@ -322,21 +334,22 @@ export function registerWanderplannerTools(server: McpServer): void {
         const withQuotes = await attachSearchQuotes(hits, (sourceId, signal) =>
           fetchArticleHtml(supabase, sourceId, signal),
         )
+        const gated = applyMcpAffiliateGate({
+          layer: "trip" as const,
+          results: withQuotes,
+          suggestions: [],
+          traveler,
+        })
         return mcpOk(
           searchSourcesToolText(
             query,
-            "trip",
-            withQuotes,
-            [],
+            gated.layer,
+            gated.results,
+            gated.suggestions,
             sources.rows.length,
             loaded.row.name,
           ),
-          applyMcpAffiliateGate({
-            layer: "trip" as const,
-            results: withQuotes,
-            suggestions: [],
-            traveler,
-          }),
+          gated,
           widgetToolMeta(),
         )
       }
@@ -380,21 +393,22 @@ export function registerWanderplannerTools(server: McpServer): void {
         composed.suggestions,
         traveler?.favoriteDomains ?? [],
       )
+      const gated = applyMcpAffiliateGate({
+        layer: composed.layer,
+        results: composed.results,
+        suggestions,
+        traveler,
+      })
       return mcpOk(
         searchSourcesToolText(
           query,
-          composed.layer,
-          composed.results,
-          suggestions,
+          gated.layer,
+          gated.results,
+          gated.suggestions,
           sources.rows.length,
           loaded.row.name,
         ),
-        applyMcpAffiliateGate({
-          layer: composed.layer,
-          results: composed.results,
-          suggestions,
-          traveler,
-        }),
+        gated,
         widgetToolMeta(),
       )
     },

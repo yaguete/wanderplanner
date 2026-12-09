@@ -70,6 +70,14 @@ function formatTripLine(trip: McpTripSummary): string {
   return `- ${bits.join(" · ")}`
 }
 
+/**
+ * Dos bloques de texto: el JSON es el que puede encadenar un cliente que no
+ * lee `structuredContent`. El segundo bloque sigue siendo el resumen legible.
+ */
+export function listTripsContent(result: ListTripsResult): [string, string] {
+  return [JSON.stringify({ trips: result.trips }), result.text]
+}
+
 export function listTripsResult(rows: readonly McpTripRow[]): ListTripsResult {
   const trips = mapTripRows(rows)
   if (trips.length === 0) {

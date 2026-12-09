@@ -16,18 +16,20 @@ export function mcpTextError(text: string) {
 }
 
 export function mcpOk<T extends object>(
-  text: string,
+  text: string | readonly string[],
   structuredContent: T,
   _meta?: Record<string, unknown>,
 ) {
+  const blocks = typeof text === "string" ? [text] : text
+  const content = blocks.map((block) => ({ type: "text" as const, text: block }))
   return _meta
     ? {
-        content: [{ type: "text" as const, text }],
+        content,
         structuredContent,
         _meta,
       }
     : {
-        content: [{ type: "text" as const, text }],
+        content,
         structuredContent,
       }
 }

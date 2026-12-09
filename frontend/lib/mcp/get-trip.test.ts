@@ -5,6 +5,7 @@ import {
   GET_TRIP_DETAIL_DAYS_MAX,
   getTripOutput,
   MCP_GET_TRIP_COLUMNS,
+  getTripText,
   mapGetTrip,
   requestedDayIndexes,
   type McpGetTripRow,
@@ -118,7 +119,8 @@ const dirty: McpGetTripRow = {
 } as McpGetTripRow & { share_card: { text: string; signature: string } }
 
 {
-  const { result, text } = mapGetTrip(dirty)
+  const { result } = mapGetTrip(dirty)
+  const text = getTripText(result)
   assert.equal(result.mode, "summary")
   getTripOutput.parse(result)
   assert.equal(result.days.length, 5)
@@ -157,6 +159,15 @@ const dirty: McpGetTripRow = {
   assert.equal(item?.route?.from.label, "Madrid")
   assert.equal(item?.route?.to.label, "Split")
   assert.equal(item?.route?.mode, "flight")
+  const gatedText = getTripText(applyMcpAffiliateGate(result, false))
+  assert.match(gatedText, /3 noches/)
+  assert.match(gatedText, /Madrid → Split \(flight, ida\)/)
+  assert.match(gatedText, /Fuente:/)
+  assert.doesNotMatch(gatedText, /Reserva:/)
+  assert.doesNotMatch(gatedText, /booking\.com/)
+  const openText = getTripText(result)
+  assert.match(openText, /Reserva: <https:\/\/www\.booking\.com\/hotel\/hr\/split\.html\?aid=12345>/)
+  assert.doesNotMatch(openText, /Fuente:.*booking\.com/)
   const keys = collectKeys(result)
   assert.equal(keys.has("coords"), false)
   assert.equal(keys.has("lng"), false)
@@ -188,9 +199,9 @@ assert.equal(requestedDayIndexes([1, 2, 3, 4, 5, 6, 7, 8], 19).length, GET_TRIP_
 assert.deepEqual(requestedDayIndexes([99], 5), [])
 
 {
-  const { result, text } = mapGetTrip(dirty, [99])
+  const { result } = mapGetTrip(dirty, [99])
   assert.equal(result.mode, "summary")
-  assert.match(text, /Pasa days/)
+  assert.match(getTripText(result), /Pasa days/)
 }
 
 {

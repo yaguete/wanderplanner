@@ -71,6 +71,8 @@ assert.equal(tripCols.includes("share_card"), false)
     ["s2", "s1"],
   )
   assert.match(listed.text, /Dos/)
+  assert.match(listed.text, /3 días/)
+  assert.match(listed.text, /https:\/\/b\.example/)
   listTripSourcesOutput.parse(listed.result)
 }
 

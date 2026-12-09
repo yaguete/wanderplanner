@@ -118,6 +118,7 @@ jobs:
       - run: npm run test:mcp-listen
       - run: npm run test:mcp-host
       - run: npm run test:mcp-list-trips
+      - run: npm run test:mcp-content-channel
       - run: npm run test:mcp-trip-access
       - run: npm run test:mcp-get-trip
       - run: npm run test:mcp-list-trip-sources

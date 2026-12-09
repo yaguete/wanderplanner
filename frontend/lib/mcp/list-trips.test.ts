@@ -1,5 +1,11 @@
 import assert from "node:assert/strict"
-import { listTripsResult, mapTripRows, MCP_TRIP_COLUMNS, type McpTripRow } from "./list-trips"
+import {
+  listTripsContent,
+  listTripsResult,
+  mapTripRows,
+  MCP_TRIP_COLUMNS,
+  type McpTripRow,
+} from "./list-trips"
 
 const columns = MCP_TRIP_COLUMNS.split(",").map((c) => c.trim())
 assert.deepEqual(columns, [
@@ -101,6 +107,37 @@ assert.equal(JSON.stringify(mapped).includes("120"), false)
   assert.match(mixed.text, /Oporto/)
   assert.match(mixed.text, /Archivados/)
   assert.match(mixed.text, /Roma/)
+}
+
+{
+  const escocia = (id: string, archived: boolean): McpTripRow => ({
+    id,
+    name: "Escocia",
+    archived,
+    start_date: archived ? null : "2026-12-28",
+    end_date: null,
+    num_days: 13,
+    countries: ["GB"],
+  })
+  const result = listTripsResult([
+    escocia("11111111-1111-4111-8111-111111111111", false),
+    escocia("22222222-2222-4222-8222-222222222222", false),
+    escocia("33333333-3333-4333-8333-333333333333", true),
+  ])
+  const [json, prose] = listTripsContent(result)
+  const parsed = JSON.parse(json) as { trips: Array<{ id: string; name: string }> }
+  assert.deepEqual(parsed, { trips: result.trips })
+  assert.equal(parsed.trips[0]?.id === parsed.trips[1]?.id, false)
+  assert.equal(parsed.trips[0]?.name, parsed.trips[1]?.name)
+  assert.match(prose, /Escocia/)
+  assert.match(prose, /archivado/)
+  assert.doesNotMatch(prose, /11111111|22222222|33333333/)
+}
+
+{
+  const [json, prose] = listTripsContent(listTripsResult([]))
+  assert.equal(json, '{"trips":[]}')
+  assert.match(prose, /Todavía no tienes ningún viaje/)
 }
 
 console.log("mcp-list-trips: ok")

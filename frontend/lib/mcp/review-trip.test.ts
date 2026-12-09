@@ -432,22 +432,22 @@ function main() {
       })),
     }
     const mapped = mapReviewTrip(baseRow({ days: days19 }), [source])
-    reviewTripOutput.parse(mapped.result)
-    assert.equal(mapped.result.name, "Alaska")
+    reviewTripOutput.parse(mapped)
+    assert.equal(mapped.name, "Alaska")
     assert.match(
-      mapped.result.wanderplannerUrl,
+      mapped.wanderplannerUrl,
       /\/trips\/11111111-1111-4111-8111-111111111111\?tab=itinerary/,
     )
-    const blob = JSON.stringify(mapped.result)
+    const blob = JSON.stringify(mapped)
     assert.equal(blob.includes("share_card"), false)
     assert.equal(blob.includes("article_html"), false)
     assert.equal(blob.includes("pxf.io"), false)
     assert.equal(blob.includes('"lng"'), false)
     assert.equal(blob.includes('"lat"'), false)
     assert.ok(planNamesForEvidence(days19).length <= REVIEW_EVIDENCE_NAMES_MAX)
-    assert.ok(mapped.result.evidence.length <= 15)
-    assert.equal(Object.prototype.hasOwnProperty.call(mapped.result, "days"), false)
-    const keys = collectKeys(mapped.result)
+    assert.ok(mapped.evidence.length <= 15)
+    assert.equal(Object.prototype.hasOwnProperty.call(mapped, "days"), false)
+    const keys = collectKeys(mapped)
     assert.equal(keys.has("coords"), false)
     assert.equal(keys.has("share_card"), false)
   }
@@ -460,14 +460,12 @@ function main() {
 
   {
     const mapped = mapReviewTrip(baseRow(), [source])
-    const text = reviewTripText(
-      baseRow(),
-      mapped.result.checks,
-      mapped.result.evidence,
-      1,
-    )
+    const text = reviewTripText(mapped, {
+      expectations: baseRow().expectations,
+      sourceCount: 1,
+    })
     assert.match(text, /Expectativas: Ritmo lento/)
-    const failing = mapped.result.checks.filter((c) => c.severity !== "ok")
+    const failing = mapped.checks.filter((c) => c.severity !== "ok")
     for (const c of failing) {
       assert.ok(text.includes(c.summary), c.id)
     }
@@ -495,7 +493,7 @@ function main() {
       ],
     }
     const mapped = mapReviewTrip(dirty, [source])
-    const blob = JSON.stringify(mapped.result)
+    const blob = JSON.stringify(mapped)
     assert.equal(blob.includes("-149.9"), false)
     assert.equal(blob.includes("61.2"), false)
   }

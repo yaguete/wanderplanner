@@ -7,6 +7,7 @@ import { findMatchRanges } from "@/lib/text-highlight"
 import { tabForItemType, tripWanderplannerUrl } from "@/lib/trip-tab"
 import { normalizeName } from "@/lib/trip-tasks"
 import type { BasicCategory, ItemType } from "@/types/itinerary"
+import { clipQuote, fitModelText, longestQuote, MCP_MODEL_TEXT_NOTICE } from "./model-text"
 
 export const MCP_SEARCH_SOURCES_TRIP_COLUMNS =
   "id, name, countries, expectations, source_ids, days, basics" as const
@@ -402,11 +403,12 @@ export function searchSources(
  * fuentes de Panamá delante. Con el nombre, el modelo ve el desajuste y
  * reintenta solo.
  */
-export function searchSourcesText(
+function formatSearchHits(
   query: string,
-  hits: SearchHit[],
+  hits: readonly SearchHit[],
   sourceCount: number,
-  tripName?: string | null,
+  tripName: string | null | undefined,
+  droppedAll: boolean,
 ): string {
   const trip = (tripName ?? "").trim()
   const where = trip ? `«${trip}»` : "este viaje"
@@ -414,9 +416,10 @@ export function searchSourcesText(
     return `El viaje ${where} no tiene fuentes. Si el usuario preguntaba por otro viaje, compruébalo con list_trips y vuelve a buscar. Si no, ofrece añadir un artículo en WanderPlanner.`
   }
   if (hits.length === 0) {
+    if (droppedAll) return `Lo que recomiendan las fuentes de ${where} para «${query}»:`
     return `No hay recomendaciones para «${query}» en las fuentes de ${where}. Si el usuario preguntaba por otro viaje, compruébalo con list_trips y vuelve a buscar. Si no, no inventes sitios: ofrece añadir una fuente.`
   }
-  const lines = hits.slice(0, 8).map((h) => {
+  const lines = hits.map((h) => {
     const via = h.sourceAuthor ? `vía ${h.sourceAuthor}` : h.sourceTitle
     const day =
       h.days.length === 0
@@ -426,7 +429,27 @@ export function searchSourcesText(
         : h.days.length === 1
           ? `día ${h.days[0]}`
           : `días ${h.days[0]}–${h.days[h.days.length - 1]}`
-    return `- ${h.name} (${h.type}, ${day}) · ${via}`
+    const url = h.sourceUrl ? ` <${h.sourceUrl}>` : ""
+    const quote = h.quote ? `\n  «${h.quote}»` : ""
+    return `- ${h.name} (${h.type}, ${day}) · ${via}${url}${quote}`
   })
   return `Lo que recomiendan las fuentes de ${where} para «${query}»:\n${lines.join("\n")}`
+}
+
+export function searchSourcesText(
+  query: string,
+  hits: SearchHit[],
+  sourceCount: number,
+  tripName?: string | null,
+  max?: number,
+): string {
+  const hadHits = hits.length > 0
+  return fitModelText(hits, (rows) => formatSearchHits(query, rows, sourceCount, tripName, hadHits && rows.length === 0), {
+    ...(max != null ? { max } : {}),
+    limitQuotes: (rows, limit) => rows.map((hit) => ({ ...hit, quote: clipQuote(hit.quote, limit) })),
+    quoteLength: (rows) => longestQuote(rows.map((hit) => hit.quote)),
+    unitCount: (rows) => rows.length,
+    dropUnits: (rows, count) => rows.slice(0, Math.max(0, rows.length - count)),
+    notice: (_fitted, info) => (info.quotesCut || info.dropped > 0 ? MCP_MODEL_TEXT_NOTICE : ""),
+  })
 }

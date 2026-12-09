@@ -106,6 +106,7 @@
     "test:mcp-listen": "tsx lib/mcp/listen.test.ts",
     "test:mcp-host": "tsx lib/mcp/host.test.ts",
     "test:mcp-list-trips": "tsx lib/mcp/list-trips.test.ts",
+    "test:mcp-content-channel": "tsx lib/mcp/content-channel.test.ts",
     "test:mcp-trip-access": "tsx lib/mcp/trip-access.test.ts",
     "test:mcp-get-trip": "tsx lib/mcp/get-trip.test.ts",
     "test:mcp-list-trip-sources": "tsx lib/mcp/list-trip-sources.test.ts",

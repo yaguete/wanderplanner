@@ -15,6 +15,7 @@ import {
   type SearchSourceRow,
   type SearchTripRow,
 } from "./search-sources"
+import { clipQuote, fitModelText, longestQuote, MCP_MODEL_TEXT_NOTICE } from "./model-text"
 import { asStringList, orderBySourceIds } from "./trip-access"
 
 export const MCP_REVIEW_TRIP_COLUMNS =
@@ -553,51 +554,95 @@ export function collectReviewEvidence(
   return scored
 }
 
-export function reviewTripText(
-  row: McpReviewTripRow,
-  checks: ReviewCheck[],
-  evidence: SearchHit[],
-  sourceCount: number,
+function formatEvidenceDays(days: readonly number[]): string {
+  if (days.length === 0) return ""
+  if (days.length === 1) return `día ${days[0]}`
+  return `días ${days.join(", ")}`
+}
+
+function formatEvidenceLine(hit: SearchHit): string {
+  const day = formatEvidenceDays(hit.days)
+  const where = day ? ` (${day})` : ""
+  const who = [hit.sourceAuthor, hit.sourceTitle ? `«${hit.sourceTitle}»` : null].filter(
+    (part): part is string => Boolean(part),
+  )
+  let tail = who.join(", ")
+  if (hit.sourceUrl) tail += `${tail ? " " : ""}<${hit.sourceUrl}>`
+  if (hit.quote) tail += `${tail ? ": " : ""}«${hit.quote}»`
+  return `- ${hit.name}${where}${tail ? ` — ${tail}` : ""}`
+}
+
+/**
+ * `sourceCount` no es un campo del viaje: solo distingue «no hay fuentes»
+ * de «las fuentes no mencionan el plan».
+ */
+function formatReviewTrip(
+  result: ReviewTripResult,
+  options?: { expectations?: unknown; sourceCount?: number },
 ): string {
   const lines: string[] = []
-  const expectations = asTrimmed(row.expectations)
+  const expectations = asTrimmed(options?.expectations)
   if (expectations) lines.push(`Expectativas: ${clipReviewText(expectations)}`)
 
-  const failing = checks.filter((c) => c.severity !== "ok")
+  const failing = result.checks.filter((c) => c.severity !== "ok")
   if (failing.length === 0) {
     lines.push("Ningún hallazgo en los checks.")
   } else {
-    for (const c of failing) lines.push(c.summary)
+    for (const check of failing) {
+      lines.push(check.summary)
+      for (const item of check.items ?? []) {
+        const author = item.sourceAuthor ? ` · ${item.sourceAuthor}` : ""
+        lines.push(`- ${item.name} (${item.type})${author}`)
+      }
+      if (check.total != null && check.shown != null && check.total > check.shown) {
+        lines.push(`y ${check.total - check.shown} más`)
+      }
+      if (check.unpriced && check.unpriced.length > 0) {
+        lines.push(`Sin valorar: ${check.unpriced.join(", ")}`)
+      }
+    }
   }
 
+  const sourceCount = options?.sourceCount
   if (sourceCount === 0) {
     lines.push("Este viaje no tiene fuentes.")
-  } else if (evidence.length === 0) {
+  } else if (result.evidence.length === 0) {
     lines.push("Las fuentes del viaje no mencionan los sitios que ya están en el plan.")
   } else {
-    lines.push(
-      evidence.length === 1
-        ? "1 cita de las fuentes sobre sitios del plan."
-        : `${evidence.length} citas de las fuentes sobre sitios del plan.`,
-    )
+    for (const hit of result.evidence) lines.push(formatEvidenceLine(hit))
   }
   return lines.join("\n")
+}
+
+export function reviewTripText(
+  result: ReviewTripResult,
+  options?: { expectations?: unknown; sourceCount?: number; max?: number },
+): string {
+  return fitModelText(result, (data) => formatReviewTrip(data, options), {
+    ...(options?.max != null ? { max: options.max } : {}),
+    limitQuotes: (data, limit) => ({
+      ...data,
+      evidence: data.evidence.map((hit) => ({ ...hit, quote: clipQuote(hit.quote, limit) })),
+    }),
+    quoteLength: (data) => longestQuote(data.evidence.map((hit) => hit.quote)),
+    unitCount: (data) => data.evidence.length,
+    dropUnits: (data, count) => ({
+      ...data,
+      evidence: data.evidence.slice(0, Math.max(0, data.evidence.length - count)),
+    }),
+    notice: (_fitted, info) => (info.quotesCut || info.dropped > 0 ? MCP_MODEL_TEXT_NOTICE : ""),
+  })
 }
 
 export function mapReviewTrip(
   row: McpReviewTripRow,
   sources: readonly SearchSourceRow[],
-): { result: ReviewTripResult; text: string } {
+): ReviewTripResult {
   const ordered = orderBySourceIds(asStringList(row.source_ids), sources)
-  const checks = buildReviewChecks(row, ordered)
-  const evidence = collectReviewEvidence(row, ordered)
   return {
-    result: {
-      name: (row.name ?? "").trim() || "Viaje sin nombre",
-      wanderplannerUrl: tripWanderplannerUrl(row.id, "itinerary"),
-      checks,
-      evidence,
-    },
-    text: reviewTripText(row, checks, evidence, ordered.length),
+    name: (row.name ?? "").trim() || "Viaje sin nombre",
+    wanderplannerUrl: tripWanderplannerUrl(row.id, "itinerary"),
+    checks: buildReviewChecks(row, ordered),
+    evidence: collectReviewEvidence(row, ordered),
   }
 }

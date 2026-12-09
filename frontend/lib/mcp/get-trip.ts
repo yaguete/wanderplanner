@@ -5,6 +5,12 @@ import { isSyntheticSourceId } from "@/lib/item-provenance"
 import { tripWanderplannerUrl } from "@/lib/trip-tab"
 import { taskKeyForItem } from "@/lib/trip-tasks"
 import type { BasicCategory, ItemType, RoutePlaceKind, TripTaskStatus, UserDayItem } from "@/types/itinerary"
+import {
+  clipQuote,
+  fitModelText,
+  longestQuote,
+  MCP_GET_TRIP_TEXT_NOTICE,
+} from "./model-text"
 import { attachSearchQuotes, type SearchHit } from "./search-sources"
 import { asStringList } from "./trip-access"
 
@@ -450,7 +456,12 @@ export function requestedDayIndexes(
   return unique.slice(0, GET_TRIP_DETAIL_DAYS_MAX)
 }
 
-function formatHeaderLine(h: ReturnType<typeof header>): string {
+function formatHeaderLine(h: {
+  name: string
+  numDays: number
+  startDate: string | null
+  archived: boolean
+}): string {
   const bits = [h.name]
   if (h.numDays > 0) bits.push(`${h.numDays} día${h.numDays === 1 ? "" : "s"}`)
   if (h.startDate) bits.push(`desde ${h.startDate}`)
@@ -458,9 +469,154 @@ function formatHeaderLine(h: ReturnType<typeof header>): string {
   return bits.join(" · ")
 }
 
+const TASK_STATUS_LABEL: Record<TripTaskStatus, string> = {
+  booked: "Reservado",
+  paid: "Pagado",
+  pending: "Pendiente",
+  notNeeded: "Sin reserva",
+}
+
+function taskForItem(
+  item: z.infer<typeof itemSchema>,
+  tasks: Record<string, z.infer<typeof taskStateSchema>>,
+): z.infer<typeof taskStateSchema> | undefined {
+  const key = taskKeyForItem({
+    id: item.id,
+    type: item.type,
+    name: item.name,
+    route: item.route as UserDayItem["route"],
+  })
+  return tasks[key]
+}
+
+function formatSourceLine(item: z.infer<typeof itemSchema>): string | null {
+  const who = [item.sourceAuthor, item.sourceTitle ? `«${item.sourceTitle}»` : null].filter(
+    (part): part is string => Boolean(part),
+  )
+  let line = who.join(", ")
+  if (item.sourceUrl) line += `${line ? " " : ""}<${item.sourceUrl}>`
+  if (item.quote) line += `${line ? " — " : ""}«${item.quote}»`
+  return line || null
+}
+
+function formatDetailItem(
+  item: z.infer<typeof itemSchema>,
+  tasks: Record<string, z.infer<typeof taskStateSchema>>,
+  currency: string,
+): string {
+  const place = [item.detail, item.region].filter((part): part is string => Boolean(part))
+  let line = `- [${item.type}] ${item.name}`
+  if (place.length > 0) line += ` — ${place.join(" · ")}`
+  if (item.type === "stay" && item.spanDays != null) {
+    line += ` · ${item.spanDays} noches`
+  }
+  if (item.route) {
+    const leg = item.route.leg === "outbound" ? "ida" : item.route.leg === "return" ? "vuelta" : null
+    const routeBits = [item.route.mode, leg].filter((part): part is string => Boolean(part))
+    const suffix = routeBits.length > 0 ? ` (${routeBits.join(", ")})` : ""
+    line += ` · ${item.route.from.label} → ${item.route.to.label}${suffix}`
+  }
+  const state = taskForItem(item, tasks)
+  if (state) {
+    line += ` · ${TASK_STATUS_LABEL[state.status]}`
+    if (state.cost != null) line += ` · ${state.cost} ${currency}`
+  }
+  const lines = [line]
+  const source = formatSourceLine(item)
+  if (source) lines.push(`  Fuente: ${source}`)
+  if (item.affiliateUrl) lines.push(`  Reserva: <${item.affiliateUrl}>`)
+  return lines.join("\n")
+}
+
+function formatGetTrip(result: GetTripResult): string {
+  const lines = [formatHeaderLine(result)]
+  if (result.mode === "summary") {
+    for (const day of result.days) {
+      const extra = day.itemCount - day.itemNames.length
+      const names = day.itemNames.join(", ")
+      const more = extra > 0 ? ` (+${extra} más)` : ""
+      const body = names ? `${names}${more}` : "sin ítems"
+      const label = day.label ? `${day.label}: ` : ""
+      lines.push(`Día ${day.index} · ${label}${body}`)
+    }
+    if (result.numDays > 0) {
+      lines.push(
+        `Pasa days con hasta ${GET_TRIP_DETAIL_DAYS_MAX} números de día (1-based) para ver ítems, rutas y enlaces.`,
+      )
+    }
+    return lines.join("\n")
+  }
+
+  lines.push(`Detalle de los días ${result.requestedDays.join(", ")}.`)
+  for (const day of result.days) {
+    lines.push(`Día ${day.index}${day.label ? ` · ${day.label}` : ""}`)
+    for (const item of day.items) lines.push(formatDetailItem(item, result.tasks, result.currency))
+  }
+  return lines.join("\n")
+}
+
+function tripQuotes(result: GetTripResult): (string | null)[] {
+  if (result.mode !== "detail") return []
+  return result.days.flatMap((day) => day.items.map((item) => item.quote))
+}
+
+function limitTripQuotes(result: GetTripResult, limit: number): GetTripResult {
+  if (result.mode !== "detail") return result
+  return {
+    ...result,
+    days: result.days.map((day) => ({
+      ...day,
+      items: day.items.map((item) => ({ ...item, quote: clipQuote(item.quote, limit) })),
+    })),
+  }
+}
+
+function dropTripDays(result: GetTripResult, count: number): GetTripResult {
+  if (count <= 0) return result
+  if (result.mode === "summary") {
+    return { ...result, days: result.days.slice(0, Math.max(0, result.days.length - count)) }
+  }
+  const days = result.days.slice(0, Math.max(0, result.days.length - count))
+  const kept = new Set(days.map((day) => day.index))
+  return {
+    ...result,
+    days,
+    requestedDays: result.requestedDays.filter((index) => kept.has(index)),
+  }
+}
+
+function formatMissingDays(days: number[]): string {
+  if (days.length === 1) return `día ${days[0]}`
+  if (days.length === 2) return `días ${days[0]} y ${days[1]}`
+  return `días ${days.slice(0, -1).join(", ")} y ${days[days.length - 1]}`
+}
+
+function tripDayIndexes(result: GetTripResult): number[] {
+  return result.mode === "summary" ? result.days.map((day) => day.index) : result.requestedDays
+}
+
+/**
+ * Texto que lee el modelo. Se llama con el resultado ya citado y filtrado
+ * por el kill switch de afiliados: lo que no quedó en el objeto no sale aquí.
+ */
+export function getTripText(result: GetTripResult, max?: number): string {
+  return fitModelText(result, formatGetTrip, {
+    ...(max != null ? { max } : {}),
+    limitQuotes: limitTripQuotes,
+    quoteLength: (data) => longestQuote(tripQuotes(data)),
+    unitCount: (data) => data.days.length,
+    dropUnits: dropTripDays,
+    notice: (fitted, info) => {
+      const missing = tripDayIndexes(result).filter((index) => !tripDayIndexes(fitted).includes(index))
+      if (missing.length > 0) return `faltan los ${formatMissingDays(missing)}: pídelos aparte`
+      if (info.quotesCut) return MCP_GET_TRIP_TEXT_NOTICE
+      return ""
+    },
+  })
+}
+
 export type GetTripMapped = {
   result: GetTripResult
-  text: string
   quoteTargets: GetTripQuoteTarget[]
 }
 
@@ -539,11 +695,7 @@ export function mapGetTrip(
         }
       }),
     }
-    const hint =
-      numDays > 0
-        ? ` Pasa days con hasta ${GET_TRIP_DETAIL_DAYS_MAX} números de día (1-based) para ver ítems, rutas y enlaces.`
-        : ""
-    return { result, text: `${formatHeaderLine(h)}.${hint}`, quoteTargets: [] }
+    return { result, quoteTargets: [] }
   }
 
   const quoteTargets: GetTripQuoteTarget[] = []
@@ -567,10 +719,5 @@ export function mapGetTrip(
       detailDays.flatMap((d) => d.items),
     ),
   }
-  const listed = indexes.join(", ")
-  return {
-    result,
-    text: `${formatHeaderLine(h)}. Detalle de los días ${listed}.`,
-    quoteTargets,
-  }
+  return { result, quoteTargets }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { fitModelText, MCP_MODEL_TEXT_NOTICE } from "./model-text"
 import { asStringList, orderBySourceIds } from "./trip-access"
 
 /** Metadatos de fuente para MCP. No reutiliza SOURCE_COLUMNS del repo (trae items/user_id). */
@@ -57,20 +58,27 @@ export function listTripSourcesResult(
   const sourceIds = asStringList(trip.source_ids)
   const ordered = orderBySourceIds(sourceIds, rows)
   const sources = ordered.map(mapSourceMeta)
-  if (sources.length === 0) {
-    return {
-      result: { sources },
-      text: "Este viaje no tiene fuentes todavía. Añade un artículo en WanderPlanner y vuelve a consultar.",
+  const text = fitModelText(sources, (rows) => {
+    if (rows.length === 0) {
+      return sources.length === 0
+        ? "Este viaje no tiene fuentes todavía. Añade un artículo en WanderPlanner y vuelve a consultar."
+        : "Fuentes de este viaje:"
     }
-  }
-  const lines = sources.map((s) => {
-    const bits = [s.title]
-    if (s.author) bits.push(`vía ${s.author}`)
-    if (s.area) bits.push(s.area)
-    return `- ${bits.join(" · ")}`
+    const lines = rows.map((source) => {
+      const bits = [source.title]
+      if (source.author) bits.push(`vía ${source.author}`)
+      if (source.area) bits.push(source.area)
+      if (source.totalDays != null) bits.push(`${source.totalDays} día${source.totalDays === 1 ? "" : "s"}`)
+      if (source.url) bits.push(`<${source.url}>`)
+      return `- ${bits.join(" · ")}`
+    })
+    return `Fuentes de este viaje:\n${lines.join("\n")}`
+  }, {
+    limitQuotes: (rows) => rows,
+    quoteLength: () => 0,
+    unitCount: (rows) => rows.length,
+    dropUnits: (rows, count) => rows.slice(0, Math.max(0, rows.length - count)),
+    notice: (_fitted, info) => (info.dropped > 0 ? MCP_MODEL_TEXT_NOTICE : ""),
   })
-  return {
-    result: { sources },
-    text: `Fuentes de este viaje:\n${lines.join("\n")}`,
-  }
+  return { result: { sources }, text }
 }

@@ -6,6 +6,7 @@ import {
   sanitizeSuggestQuery,
   tripSuggestQuery,
 } from "@/lib/trip-source-suggestions"
+import { fitModelText, MCP_MODEL_TEXT_NOTICE } from "./model-text"
 import {
   searchSourcesOutput,
   searchSourcesText,
@@ -176,6 +177,14 @@ export function searchSourcesToolText(
     layer === "curated"
       ? `Artículos curados de WanderPlanner para «${query}»:`
       : `No hay fuentes del viaje ni curadas para «${query}». Artículos externos:`
-  const lines = suggestions.slice(0, 8).map((h) => `- ${h.title} (${h.host})`)
-  return `${heading}\n${lines.join("\n")}`
+  return fitModelText(suggestions, (rows) => {
+    const lines = rows.map((hit) => `- ${hit.title} (${hit.host}) <${hit.url}>`)
+    return `${heading}\n${lines.join("\n")}`
+  }, {
+    limitQuotes: (rows) => rows,
+    quoteLength: () => 0,
+    unitCount: (rows) => rows.length,
+    dropUnits: (rows, count) => rows.slice(0, Math.max(0, rows.length - count)),
+    notice: (_fitted, info) => (info.dropped > 0 ? MCP_MODEL_TEXT_NOTICE : ""),
+  })
 }

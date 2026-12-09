@@ -27,6 +27,8 @@
 #      dominio principal) y robots.txt Disallow: / sin Allow: /.
 #   8) Si el host es mcp.wanderplanner.ai: el path retirado
 #      https://wanderplanner.ai/mcp y su well-known responden 410.
+#   9) Si SMOKE_MCP_TOKEN está puesto: tools/call de list_trips y un UUID en
+#      content (o una lista vacía). No fabrica el token ni lo imprime.
 #
 # Token caducado o revocado NO se prueban aquí: fabricarlos en bash es un lío y
 # ya están cubiertos en frontend/lib/mcp/trip-access.test.ts.
@@ -304,6 +306,57 @@ if [[ "$HOST_ONLY" == "$MCP_DEDICATED_HOST" ]]; then
     ok "GET $SITE_ORIGIN/.well-known/oauth-protected-resource → 410"
   else
     bad "GET $SITE_ORIGIN/.well-known/oauth-protected-resource esperaba 410, obtuvo '${LEGACY_PRM_CODE:-error de red}'"
+  fi
+fi
+
+# ── 9) Token ya autorizado: el texto de list_trips se puede encadenar ────────
+if [[ -n "${SMOKE_MCP_TOKEN:-}" ]]; then
+  if ! command -v node >/dev/null 2>&1; then
+    bad "SMOKE_MCP_TOKEN está puesto pero node no está disponible para leer la respuesta"
+  else
+    LIST_BODY="$TMPDIR/list-trips.body"
+    LIST_CODE="$(
+      curl -sS -o "$LIST_BODY" -w "%{http_code}" --max-time "$TIMEOUT_S" \
+        -X POST "$MCP_URL" \
+        -H "Content-Type: application/json" \
+        -H "Accept: application/json, text/event-stream" \
+        -H "mcp-protocol-version: 2026-07-28" \
+        -H "mcp-method: tools/call" \
+        -H "mcp-name: list_trips" \
+        -H "Authorization: Bearer ${SMOKE_MCP_TOKEN}" \
+        -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_trips","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"smoke","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}' \
+        || true
+    )"
+    if [[ "$LIST_CODE" != "200" ]]; then
+      bad "list_trips con SMOKE_MCP_TOKEN esperaba 200, obtuvo '${LIST_CODE:-error de red}'"
+    elif node - "$LIST_BODY" <<'NODE'
+const fs = require("fs")
+const raw = fs.readFileSync(process.argv[1], "utf8")
+let message
+if (raw.includes("\ndata: ") || raw.startsWith("data: ")) {
+  const frames = raw
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6)))
+  message = frames.find((frame) => frame.id === 1) ?? frames.at(-1)
+} else {
+  message = JSON.parse(raw)
+}
+const result = message && message.result
+if (!result || result.isError) process.exit(1)
+const text = (result.content ?? [])
+  .filter((block) => block && block.type === "text")
+  .map((block) => block.text ?? "")
+  .join("\n")
+if (/"trips"\s*:\s*\[\s*\]/.test(text)) process.exit(0)
+if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text)) process.exit(0)
+process.exit(1)
+NODE
+    then
+      ok "list_trips: content trae un UUID o la lista está vacía"
+    else
+      bad "list_trips: content no trae un UUID; un cliente que solo lee texto no puede encadenar"
+    fi
   fi
 fi
 
