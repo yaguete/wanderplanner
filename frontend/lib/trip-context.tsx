@@ -54,6 +54,7 @@ import { fetchArticleHtml, loadSourcesByIds, loadTripsState, TripsSyncer } from 
 import { mergeTrips } from "@/lib/trip-merge"
 import { redeemGuestTripClaim } from "@/lib/guest-trip-claim"
 import { useAuth } from "@/lib/auth-context"
+import { recordTripCreated } from "@/lib/funnel-analytics"
 import { coverQueriesFromSource, fetchCoverFromQueries } from "@/lib/unsplash"
 import { endDateFromStartAndNumDays, tomorrowISO } from "@/lib/trip-dates"
 import { draftTripNameFor, MAX_AUTO_DAYS } from "@/lib/partner-trip"
@@ -762,8 +763,17 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       days,
     )
     setTrips((prev) => [...prev, trip])
+    try {
+      recordTripCreated({
+        tripId: trip.id,
+        isGuest: Boolean(user?.is_anonymous),
+        via: "app",
+      })
+    } catch {
+      /* fire-and-forget: el alta no depende de la analítica */
+    }
     return trip
-  }, [user?.id])
+  }, [user])
 
   const updateTrip = useCallback(
     (

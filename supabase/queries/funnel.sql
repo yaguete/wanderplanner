@@ -54,6 +54,8 @@ order by semana;
 
 -- ── P4 · Borradores persistidos; no demuestra planificación deliberada.
 -- Incluye archivados. Sin nombres libres ni identificadores de usuario.
+-- Los viajes de invitados caducan (cleanup anónimo ~7 días): este recuento
+-- sobre `trips` infracuenta el histórico. Para altas semanales usar `trip_created`.
 select coalesce(t.referrer, '(sin ref)') as origen,
        count(*) as viajes_creados,
        count(*) filter (where t.seed_source_key is not null) as con_seed,
@@ -62,6 +64,32 @@ from public.trips t
 where t.created_at > now() - interval '7 days'
 group by 1
 order by viajes_creados desc;
+
+-- ── P4b · Altas durables (`trip_created`); sobreviven al cleanup de invitados.
+-- Eventos, no personas. `account` = guest | registered; `via` = start | app.
+-- Disponible desde el despliegue de esta instrumentación; antes, no instrumentado.
+select date_trunc('week', at at time zone 'Europe/Madrid')::date as semana,
+       count(*) as eventos_viaje,
+       count(*) filter (where meta->>'account' = 'guest') as invitados,
+       count(*) filter (where meta->>'account' = 'registered') as registrados,
+       count(*) filter (where meta->>'via' = 'start') as desde_start,
+       count(*) filter (where meta->>'via' = 'app') as desde_app
+from funnel_events
+where name = 'trip_created'
+  and at > now() - interval '28 days'
+group by 1
+order by semana;
+
+select coalesce(ref, '(directo)') as partner,
+       coalesce(post_slug, '(sin post)') as post,
+       count(*) as eventos_viaje,
+       count(*) filter (where meta->>'account' = 'guest') as invitados,
+       count(*) filter (where meta->>'account' = 'registered') as registrados
+from funnel_events
+where name = 'trip_created'
+  and at > now() - interval '7 days'
+group by 1, 2
+order by eventos_viaje desc;
 
 -- ── P5 · Clics salientes: a dónde y de quién es la afiliación ───────────────
 select meta->>'target'    as destino,

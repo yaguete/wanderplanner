@@ -21,6 +21,7 @@ export const FUNNEL_EVENT_NAMES = [
   "outbound_click",
   "account_created",
   "gate_shown",
+  "trip_created",
 ] as const
 
 export type FunnelEventName = (typeof FUNNEL_EVENT_NAMES)[number]
@@ -65,6 +66,14 @@ export const FUNNEL_GATE_REASONS = [
 
 export type FunnelGateReason = (typeof FUNNEL_GATE_REASONS)[number]
 
+/** Invitado anónimo vs cuenta registrada. Misma lista que el backend. */
+export const FUNNEL_TRIP_ACCOUNTS = ["guest", "registered"] as const
+export type FunnelTripAccount = (typeof FUNNEL_TRIP_ACCOUNTS)[number]
+
+/** `/start` (CTA / fuentes) vs alta a mano en la app. */
+export const FUNNEL_TRIP_VIA = ["start", "app"] as const
+export type FunnelTripVia = (typeof FUNNEL_TRIP_VIA)[number]
+
 export type FunnelAttribution = {
   ref: string | null
   postSlug: string | null
@@ -77,6 +86,7 @@ export type FunnelPayload = FunnelAttribution & {
 const ATTR_KEY = "wp-funnel-attr"
 const START_KEY_PREFIX = "wp-funnel-start:"
 const GATE_KEY_PREFIX = "wp-funnel-gate:"
+const TRIP_CREATED_KEY_PREFIX = "wp-funnel-trip:"
 
 function slugifySegment(raw: string): string | null {
   const folded = raw
@@ -387,4 +397,55 @@ export function recordAccountCreated(override?: Partial<FunnelAttribution>): voi
     ...mergeFunnelAttribution(override),
     meta: { onboarding: readOnboardingFunnelOutcome() },
   })
+}
+
+export function tripCreatedStorageKey(tripId: string): string {
+  return `${TRIP_CREATED_KEY_PREFIX}${tripId}`
+}
+
+/**
+ * Un viaje acaba de crearse. El recuento semanal no puede salir de `trips`:
+ * el cleanup de invitados borra esas filas a los pocos días. `funnel_events`
+ * conserva el hecho (90 días) sin `user_id` ni el id del viaje.
+ *
+ * Una vez por `tripId` en la sesión: un reintento de `/start` o un doble
+ * montaje no infla el recuento. Nunca lanza: un fallo de analítica no puede
+ * tumbar el alta.
+ */
+export function recordTripCreated(input: {
+  tripId: string
+  isGuest: boolean
+  via: FunnelTripVia
+  ref?: string | null
+  sourceUrl?: string | null
+  storage?: StorageLike | null
+}): boolean {
+  try {
+    const tripId = input.tripId.trim()
+    if (!tripId) return false
+    const store =
+      input.storage ??
+      (typeof window !== "undefined" ? window.sessionStorage : null)
+    if (store && !claimStartOpened(store, tripCreatedStorageKey(tripId))) {
+      return false
+    }
+    const sourceUrl = input.sourceUrl?.trim() || ""
+    const postSlug = sourceUrl ? postSlugFromSourceUrl(sourceUrl) : null
+    const attr =
+      input.via === "start"
+        ? { ref: partnerRef(input.ref ?? null), postSlug }
+        : mergeFunnelAttribution({
+            ref: input.ref,
+            postSlug: postSlug ?? undefined,
+          })
+    const meta: Record<string, string> = {
+      account: input.isGuest ? "guest" : "registered",
+      via: input.via,
+    }
+    if (sourceUrl) meta.sourceKind = sourceKindFromUrl(sourceUrl)
+    funnel("trip_created", { ...attr, meta })
+    return true
+  } catch {
+    return false
+  }
 }

@@ -40,6 +40,7 @@ import {
   toStartCandidate,
   type StartCandidateTrip,
 } from "@/lib/start-session"
+import { recordTripCreated } from "@/lib/funnel-analytics"
 
 export {
   isMissingBudgetColumnError,
@@ -526,6 +527,12 @@ export type DraftTripInput = {
   seedSourceKey?: string | null
 }
 
+/** Contexto no-PII para `trip_created` tras un insert real de `/start`. */
+export type DraftTripFunnel = {
+  isGuest: boolean
+  sourceUrl?: string | null
+}
+
 /**
  * Viajes activos del usuario para decidir `/start` (tope 50: el `seed_source_key`
  * se compara en JS). No usa `TRIP_COLUMNS`.
@@ -593,10 +600,11 @@ export async function reuseOrInsertDraftTrip(
   supabase: SupabaseClient,
   userId: string,
   data: DraftTripInput,
+  funnel?: DraftTripFunnel,
 ): Promise<string> {
   const existing = await findReusableDraftTrip(supabase, userId)
   if (!existing) {
-    return insertDraftTrip(supabase, userId, data)
+    return insertDraftTrip(supabase, userId, data, funnel)
   }
 
   const forcedDays =
@@ -635,6 +643,7 @@ export async function insertDraftTrip(
   supabase: SupabaseClient,
   userId: string,
   data: DraftTripInput,
+  funnel?: DraftTripFunnel,
 ): Promise<string> {
   const id = crypto.randomUUID()
   const forcedDays =
@@ -681,6 +690,19 @@ export async function insertDraftTrip(
     }
   }
   if (error) throw error
+  if (funnel) {
+    try {
+      recordTripCreated({
+        tripId: id,
+        isGuest: funnel.isGuest,
+        via: "start",
+        ref: data.referrer,
+        sourceUrl: funnel.sourceUrl,
+      })
+    } catch {
+      /* fire-and-forget: el viaje ya está persistido */
+    }
+  }
   return id
 }
 

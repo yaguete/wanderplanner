@@ -2,7 +2,8 @@
 POST /funnel: contadores del CTA de blogs.
 
 Público (sin JWT): el denominador `start_opened` se dispara antes de Turnstile
-y sin consentimiento. No guarda IP, user_id ni URL. Lista blanca de nombres,
+y sin consentimiento. `trip_created` deja constancia del alta aunque el viaje
+de un invitado caduque. No guarda IP, user_id ni URL. Lista blanca de nombres,
 `meta` acotado y tope diario por IP. Siempre 204: un fallo de instrumentación
 no rompe el flujo.
 """
@@ -24,14 +25,29 @@ logger = logging.getLogger(__name__)
 
 TABLE = "funnel_events"
 FUNNEL_NAMES = frozenset(
-    {"start_opened", "outbound_click", "account_created", "gate_shown"}
+    {
+        "start_opened",
+        "outbound_click",
+        "account_created",
+        "gate_shown",
+        "trip_created",
+    }
 )
 POST_SLUG_RE = re.compile(r"^[a-z0-9-]{1,120}$")
 REF_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 META_MAX_KEYS = 5
 META_VALUE_MAX = 64
 ALLOWED_META_KEYS = frozenset(
-    {"target", "affiliate", "surface", "onboarding", "sourceKind", "reason"}
+    {
+        "target",
+        "affiliate",
+        "surface",
+        "onboarding",
+        "sourceKind",
+        "reason",
+        "account",
+        "via",
+    }
 )
 ALLOWED_META_VALUES: dict[str, frozenset[str]] = {
     "target": frozenset(
@@ -74,6 +90,9 @@ ALLOWED_META_VALUES: dict[str, frozenset[str]] = {
             "share-plan",
         }
     ),
+    # trip_created: invitado vs cuenta, y si nació en /start o a mano.
+    "account": frozenset({"guest", "registered"}),
+    "via": frozenset({"start", "app"}),
 }
 
 _day: date | None = None
