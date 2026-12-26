@@ -4,6 +4,8 @@ import {
   buildFunnelBody,
   FUNNEL_EVENT_NAMES,
   FUNNEL_GATE_REASONS,
+  FUNNEL_TRIP_ACCOUNTS,
+  FUNNEL_TRIP_VIA,
   gateShownStorageKey,
   recordGateShown,
   claimStartOpened,
@@ -12,8 +14,10 @@ import {
   partnerRef,
   postSlugFromSourceUrl,
   recordStartOpenedOnce,
+  recordTripCreated,
   startOpenedGuard,
   startOpenedStorageKey,
+  tripCreatedStorageKey,
 } from "./funnel-analytics"
 
 assert.equal(
@@ -297,3 +301,76 @@ assert.equal(recordGateShown("home", gateStorage), false)
 assert.equal(recordGateShown("source-limit", gateStorage), true)
 assert.equal(gateStore.has(gateShownStorageKey("home")), true)
 assert.equal(gateShownStorageKey("home").includes("://"), false)
+
+// ── trip_created: el alta queda en funnel_events aunque el viaje invitado caduque ─
+assert.equal(FUNNEL_EVENT_NAMES.includes("trip_created"), true)
+assert.deepEqual([...FUNNEL_TRIP_ACCOUNTS], ["guest", "registered"])
+assert.deepEqual([...FUNNEL_TRIP_VIA], ["start", "app"])
+
+const guestStart = buildFunnelBody("trip_created", {
+  ref: "lacosmopolilla",
+  postSlug: "que-ver-en-austria-ruta-10-dias",
+  meta: { account: "guest", via: "start", sourceKind: "article" },
+})
+assert.equal(guestStart.name, "trip_created")
+assert.equal(guestStart.ref, "lacosmopolilla")
+assert.equal(guestStart.post_slug, "que-ver-en-austria-ruta-10-dias")
+assert.equal(guestStart.meta.account, "guest")
+assert.equal(guestStart.meta.via, "start")
+assert.equal(guestStart.meta.sourceKind, "article")
+const guestJson = JSON.stringify(guestStart)
+assert.equal(guestJson.includes("://"), false)
+assert.equal(guestJson.includes("@"), false)
+
+const registeredApp = buildFunnelBody("trip_created", {
+  ref: null,
+  postSlug: null,
+  meta: { account: "registered", via: "app" },
+})
+assert.equal(registeredApp.meta.account, "registered")
+assert.equal(registeredApp.meta.via, "app")
+assert.equal(registeredApp.ref, null)
+
+const tripStore = memoryStorage()
+assert.equal(
+  recordTripCreated({
+    tripId: "trip-guest-1",
+    isGuest: true,
+    via: "start",
+    ref: "lacosmopolilla",
+    sourceUrl: "https://lacosmopolilla.com/que-ver-en-austria-ruta-10-dias",
+    storage: tripStore,
+  }),
+  true,
+)
+assert.equal(
+  recordTripCreated({
+    tripId: "trip-guest-1",
+    isGuest: true,
+    via: "start",
+    ref: "lacosmopolilla",
+    sourceUrl: "https://lacosmopolilla.com/que-ver-en-austria-ruta-10-dias",
+    storage: tripStore,
+  }),
+  false,
+)
+assert.equal(
+  recordTripCreated({
+    tripId: "trip-registered-1",
+    isGuest: false,
+    via: "app",
+    storage: tripStore,
+  }),
+  true,
+)
+assert.equal(tripStore.getItem(tripCreatedStorageKey("trip-guest-1")), "1")
+assert.equal(tripCreatedStorageKey("trip-guest-1").includes("://"), false)
+assert.equal(
+  recordTripCreated({
+    tripId: "   ",
+    isGuest: true,
+    via: "start",
+    storage: tripStore,
+  }),
+  false,
+)

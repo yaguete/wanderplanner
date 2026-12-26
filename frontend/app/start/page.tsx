@@ -85,6 +85,7 @@ function StartFlow() {
     userId: string
     candidates: LoadedStartTrip[]
     deleteIds: string[]
+    isGuest: boolean
   } | null>(null)
 
   const needsCaptcha = isTurnstileEnabled() && !user && !captchaToken
@@ -99,15 +100,25 @@ function StartFlow() {
   )
 
   const executeReplace = useCallback(
-    async (userId: string, candidates: LoadedStartTrip[], deleteIds: string[]) => {
+    async (
+      userId: string,
+      candidates: LoadedStartTrip[],
+      deleteIds: string[],
+      isGuest: boolean,
+    ) => {
       const supabase = createClient()
       const name = draftTripNameFor(sourceUrl)
-      const newTripId = await insertDraftTrip(supabase, userId, {
-        name,
-        referrer,
-        numDays: forcedDays,
-        seedSourceKey: sourceKey,
-      })
+      const newTripId = await insertDraftTrip(
+        supabase,
+        userId,
+        {
+          name,
+          referrer,
+          numDays: forcedDays,
+          seedSourceKey: sourceKey,
+        },
+        { isGuest, sourceUrl },
+      )
       await deleteGuestSlotTrips(supabase, candidates, deleteIds)
       goToTrip(newTripId, true)
     },
@@ -115,7 +126,12 @@ function StartFlow() {
   )
 
   const applyDecision = useCallback(
-    async (userId: string, candidates: LoadedStartTrip[], decision: StartDecision) => {
+    async (
+      userId: string,
+      candidates: LoadedStartTrip[],
+      decision: StartDecision,
+      isGuest: boolean,
+    ) => {
       const supabase = createClient()
       const name = draftTripNameFor(sourceUrl)
       const draft = {
@@ -124,23 +140,29 @@ function StartFlow() {
         numDays: forcedDays,
         seedSourceKey: sourceKey,
       }
+      const funnel = { isGuest, sourceUrl }
 
       if (decision.kind === "open") {
         goToTrip(decision.tripId, false)
         return
       }
       if (decision.kind === "reuse") {
-        const tripId = await reuseOrInsertDraftTrip(supabase, userId, draft)
+        const tripId = await reuseOrInsertDraftTrip(supabase, userId, draft, funnel)
         goToTrip(tripId, true)
         return
       }
       if (decision.kind === "create") {
-        const tripId = await insertDraftTrip(supabase, userId, draft)
+        const tripId = await insertDraftTrip(supabase, userId, draft, funnel)
         goToTrip(tripId, true)
         return
       }
       if (decision.kind === "replace") {
-        await executeReplace(userId, candidates, decision.createAndDeleteTripIds)
+        await executeReplace(
+          userId,
+          candidates,
+          decision.createAndDeleteTripIds,
+          isGuest,
+        )
         return
       }
       const keep = candidates.find((c) => c.id === decision.keepTripId)
@@ -148,6 +170,7 @@ function StartFlow() {
         userId,
         candidates,
         deleteIds: candidates.map((c) => c.id),
+        isGuest,
       }
       setConfirm({
         keepTripId: decision.keepTripId,
@@ -212,7 +235,7 @@ function StartFlow() {
         sourceKey,
         trips: candidates,
       })
-      await applyDecision(userId, candidates, decision)
+      await applyDecision(userId, candidates, decision, isGuest)
     } catch (caught) {
       startedRef.current = false
       const detail = errorMessage(caught)
@@ -255,7 +278,12 @@ function StartFlow() {
     setReplacing(true)
     setError(null)
     try {
-      await executeReplace(pending.userId, pending.candidates, pending.deleteIds)
+      await executeReplace(
+        pending.userId,
+        pending.candidates,
+        pending.deleteIds,
+        pending.isGuest,
+      )
     } catch (caught) {
       startedRef.current = false
       setReplacing(false)

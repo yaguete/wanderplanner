@@ -16,7 +16,8 @@ GET /sources/suggest (público): artículos para la landing. Caché curada → T
 de dominios conocidos → Tavily abierto (kill switch SOURCE_SUGGEST_WEB_ENABLED).
 
 POST /funnel (público, tope IP): contadores del CTA de blogs (`start_opened`,
-`outbound_click`, `account_created`). Siempre 204; sin IP ni user_id.
+`outbound_click`, `account_created`, `gate_shown`, `trip_created`). Siempre 204;
+sin IP ni user_id.
 
 POST /maps/resolve: despliega short links de Google Maps del artículo (allowlist
 de hosts, caché `maps_link_pins`). Kill switch MAPS_LINK_RESOLVE_ENABLED.

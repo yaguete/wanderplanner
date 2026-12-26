@@ -56,7 +56,7 @@ WanderPlanner es una app web cuyo frontend carga y combina un viaje (`Trip`) y f
     trip_share.py          # POST /trips/{id}/invites + lookup/complete-signup
     emails.py              # Resend: invitaciones (sin loguear el email del invitado)
     usage.py               # usage_events: límites por usuario/día/invitado por `kind`
-    funnel.py              # POST /funnel: contadores del CTA (start_opened, outbound_click, account_created)
+    funnel.py              # POST /funnel: contadores del CTA (start_opened, outbound_click, account_created, gate_shown, trip_created)
     obs.py                 # log_kv (logs estructurados)
     extraction_cache.py    # article_extractions vía service_role
     web_search.py          # Tavily (+ include_domains de blogs favoritos)
@@ -120,8 +120,8 @@ WanderPlanner es una app web cuyo frontend carga y combina un viaje (`Trip`) y f
       site.ts              # SITE_URL canónica (metadataBase, sitemap, robots)
       legal.ts             # Titular e inventario de storage para /legal/* (sin nombres de proveedor)
       cookie-consent.ts    # wp-consent (analítica); test:cookie-consent
-      funnel-analytics.ts  # CTA blogs: POST /funnel (start_opened, outbound_click, account_created); test:funnel-analytics
-                           # call sites → funnel(); no URLs ni emails. start_opened ANTES del captcha.
+      funnel-analytics.ts  # CTA blogs: POST /funnel (start_opened, outbound_click, account_created, gate_shown, trip_created); test:funnel-analytics
+                           # call sites → funnel(); no URLs ni emails. start_opened ANTES del captcha. trip_created tras persistir el viaje.
       guest-trip-claim.ts  # login de invitado → cuenta existente (`wp-guest-trip-claim`)
       auth-session-persist.ts # remember-me: `wp-session-persist` + applyPersistMode (test:auth-session-persist)
       auth-next.ts         # saneador de `?next=` + completeAuthNavigation (test:auth-next)

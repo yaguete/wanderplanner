@@ -15,6 +15,7 @@ def test_sanitize_name_whitelist():
     assert mod.sanitize_name("outbound_click") == "outbound_click"
     assert mod.sanitize_name("account_created") == "account_created"
     assert mod.sanitize_name("gate_shown") == "gate_shown"
+    assert mod.sanitize_name("trip_created") == "trip_created"
     assert mod.sanitize_name("scroll") is None
     assert mod.sanitize_name("guest_session_created") is None
     assert mod.sanitize_name("") is None
@@ -86,6 +87,59 @@ def test_sanitize_meta_gate_reason():
     assert mod.sanitize_meta({"reason": 3}) == {}
 
 
+def test_sanitize_meta_trip_created_account_and_via():
+    """`account` y `via` de trip_created: lista cerrada, igual que el frontend."""
+    assert mod.sanitize_meta({"account": "guest"}) == {"account": "guest"}
+    assert mod.sanitize_meta({"account": "registered"}) == {"account": "registered"}
+    assert mod.sanitize_meta({"via": "start"}) == {"via": "start"}
+    assert mod.sanitize_meta({"via": "app"}) == {"via": "app"}
+    assert mod.sanitize_meta({"account": "anonymous"}) == {}
+    assert mod.sanitize_meta({"via": "cta"}) == {}
+    assert mod.sanitize_meta({"account": "https://x.com"}) == {}
+    cleaned = mod.sanitize_meta(
+        {
+            "account": "guest",
+            "via": "start",
+            "sourceKind": "article",
+            "tripId": "d7b130f3-ad4e-4107-8895-ebd33838d173",
+            "email": "a@b.c",
+        }
+    )
+    assert cleaned == {
+        "account": "guest",
+        "via": "start",
+        "sourceKind": "article",
+    }
+    assert "tripId" not in cleaned
+
+
+def test_normalize_trip_created_guest_start_and_registered_app():
+    guest = mod.normalize_funnel_event(
+        "trip_created",
+        "lacosmopolilla",
+        "que-ver-en-austria-ruta-10-dias",
+        {"account": "guest", "via": "start", "sourceKind": "article"},
+    )
+    assert guest == {
+        "name": "trip_created",
+        "ref": "lacosmopolilla",
+        "post_slug": "que-ver-en-austria-ruta-10-dias",
+        "meta": {"account": "guest", "via": "start", "sourceKind": "article"},
+    }
+    registered = mod.normalize_funnel_event(
+        "trip_created",
+        None,
+        None,
+        {"account": "registered", "via": "app"},
+    )
+    assert registered == {
+        "name": "trip_created",
+        "ref": None,
+        "post_slug": None,
+        "meta": {"account": "registered", "via": "app"},
+    }
+
+
 def test_normalize_gate_shown_keeps_reason_and_attribution():
     row = mod.normalize_funnel_event(
         "gate_shown",
@@ -138,6 +192,32 @@ async def test_ingest_unknown_name_does_not_insert():
         )
         assert ok is False
         insert.assert_not_called()
+
+
+async def test_ingest_trip_created_inserts_sanitized_row():
+    with patch.object(mod, "insert_funnel_event", new_callable=AsyncMock) as insert:
+        ok = await mod.ingest_funnel_event(
+            name="trip_created",
+            ref="lacosmopolilla",
+            post_slug="que-ver-en-austria-ruta-10-dias",
+            meta={
+                "account": "guest",
+                "via": "start",
+                "sourceKind": "article",
+                "href": "https://evil.example",
+            },
+            ip="1.1.1.1",
+        )
+        assert ok is True
+        insert.assert_awaited_once()
+        row = insert.await_args.args[0]
+        assert row["name"] == "trip_created"
+        assert row["meta"] == {
+            "account": "guest",
+            "via": "start",
+            "sourceKind": "article",
+        }
+        assert "://" not in str(row)
 
 
 async def test_ingest_known_name_inserts_sanitized_row():
